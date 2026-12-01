@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { query } from "@/lib/db";
 import { importCatalog, importCustomers, importLastPrices, type HashCustomer, type HashLastPrice, type HashProduct } from "@/lib/customers-core";
@@ -62,7 +62,20 @@ export async function syncFromHashavshevet(): Promise<SyncSummary> {
   if (!connection) throw new Error("החיבור לחשבשבת אינו מוגדר (HASH_SQL_CONNECTION).");
 
   await runExport(connection);
+  return importHashavshevetFiles();
+}
 
+/** The three export files, as they are written by the local connector or pushed from it (see upload route). */
+export const EXPORT_NAMES = ["catalog", "customers", "last_prices"] as const;
+
+/** Writes pushed export files into the folder the importer reads from. Used only by the upload route. */
+export async function storeExportFiles(files: Record<(typeof EXPORT_NAMES)[number], string>): Promise<void> {
+  await mkdir(OUT_DIR, { recursive: true });
+  for (const name of EXPORT_NAMES) await writeFile(path.join(OUT_DIR, `${name}.json`), files[name], "utf8");
+}
+
+/** Loads the export files from disk and imports them. Records each step in the sync log. */
+export async function importHashavshevetFiles(): Promise<SyncSummary> {
   const products = await load<HashProduct>("catalog");
   const customers = await load<HashCustomer>("customers");
   const prices = await load<HashLastPrice>("last_prices");
